@@ -1,0 +1,48 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "xsearch-mcp",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-15",
+  "compatibility_flags": ["nodejs_compat"],
+  "upload_source_maps": true,
+  "minify": true,
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 0.1,
+    "logs": { "invocation_logs": false }
+  },
+  "secrets": { "required": ["XSEARCH_ADMIN_PASSWORD", "XSEARCH_POOL_KEY"] },
+  "r2_buckets": [
+    { "binding": "ACCOUNTS", "bucket_name": "xsearch-accounts" }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "ACCOUNT_POOL", "class_name": "AccountPool" }]
+  },
+  "exports": {
+    "AccountPool": { "type": "durable-object", "storage": "sqlite" }
+  },
+  "vars": {
+    "XSEARCH_POOL_OBJECT": "accounts.enc",
+    "XSEARCH_MODEL": "fast",
+    "XSEARCH_TIMEOUT": "90",
+    "XSEARCH_ATTEMPT_TIMEOUT": "30",
+    "XSEARCH_MAX_ATTEMPTS": "4",
+    "XSEARCH_HEDGE": "2",
+    "XSEARCH_EARLY_EXIT_IDLE": "1.5",
+    "XSEARCH_COOLDOWN_BASE": "30",
+    "XSEARCH_COOLDOWN_MAX": "300",
+    "XSEARCH_CACHE_TTL": "60",
+    "XSEARCH_ALLOWED_ORIGINS": "",
+    "XSEARCH_ALLOW_URL_TOKEN": "true",
+    "XSEARCH_ENABLE_MIRRORS": "true"
+  }
+}

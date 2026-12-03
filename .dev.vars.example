@@ -1,0 +1,5 @@
+# Copy to .dev.vars, then fill locally. Never commit real secrets.
+XSEARCH_ADMIN_PASSWORD="replace-with-a-strong-independent-admin-password"
+XSEARCH_POOL_KEY="base64-encoded-32-byte-key-from-the-original-env"
+# Optional, existing installations only: migrated once into a revocable client key.
+# XSEARCH_HTTP_TOKEN="your-existing-client-token"

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>XSearch · 管理控制台</title>
+  <link rel="stylesheet" href="/admin/style.css">
+  <script src="/admin/app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+  <header class="top-app-bar">
+    <a class="brand" href="/admin" aria-label="XSearch 控制台首页"><span class="logo">x<span>↗</span></span><span class="brand-name">XSearch <span class="brand-divider">/</span> <span class="brand-sub">管理控制台</span></span></a>
+    <div class="spacer"></div>
+    <span id="connection" class="badge hidden"><span class="dot"></span>已连接</span>
+    <button id="theme" class="btn-icon" aria-label="切换深浅色主题" title="切换深浅色主题"><span data-icon="moon"></span></button>
+    <button id="logout" class="btn-outlined hidden"><span data-icon="logout"></span>退出</button>
+  </header>
+
+  <main id="main">
+    <section id="gate" class="gate-layout card">
+      <form id="login-form" class="gate-form">
+        <div class="logo-big">x↗</div>
+        <span class="eyebrow">YOUR SEARCH, YOUR CONTROL</span>
+        <h1>欢迎回到 XSearch</h1>
+        <p class="muted">连接你的实时搜索工作台。</p>
+        <div class="field"><label for="token">管理密码</label><div class="password-field"><input id="token" type="password" placeholder="输入独立的管理密码" autocomplete="current-password" required maxlength="4096"><button class="btn-icon" id="show-token" type="button" aria-label="显示管理密码" aria-pressed="false"><span data-icon="eye"></span></button></div><span class="helper">使用 XSEARCH_ADMIN_PASSWORD，调用密钥不能登录后台。</span></div>
+        <p id="login-error" class="form-error hidden" role="alert"></p>
+        <button id="connect" type="submit" class="btn-filled"><span data-icon="arrow"></span><span>连接控制台</span></button>
+        <div class="gate-note"><span data-icon="shield"></span><span>密码不写入浏览器存储。登录后使用 HttpOnly 安全会话，8 小时后过期。</span></div>
+      </form>
+    </section>
+
+    <div id="app" class="hidden">
+      <div class="page-intro"><div><div class="eyebrow">WORKSPACE / <span id="workspace-model">CLOUDFLARE WORKERS</span></div><h1 id="page-title">运行概览</h1><p id="page-description" class="muted">你的搜索服务，一目了然。</p></div><div class="toolbar"><span id="refresh-time" class="refresh-time">尚未更新</span><label class="auto-label"><input id="auto-refresh" type="checkbox">自动刷新</label><button id="refresh" class="btn-tonal"><span data-icon="refresh"></span>刷新</button></div></div>
+      <nav class="nav-tabs" role="tablist" aria-label="管理导航">
+        <button class="nav-tab" role="tab" id="tab-overview" aria-controls="view-overview" aria-selected="true" data-view="overview"><span data-icon="chart"></span>运行概览</button>
+        <button class="nav-tab" role="tab" id="tab-accounts" aria-controls="view-accounts" aria-selected="false" tabindex="-1" data-view="accounts"><span data-icon="layers"></span>账号池</button>
+        <button class="nav-tab" role="tab" id="tab-requests" aria-controls="view-requests" aria-selected="false" tabindex="-1" data-view="requests"><span data-icon="list"></span>请求记录</button>
+        <button class="nav-tab" role="tab" id="tab-playground" aria-controls="view-playground" aria-selected="false" tabindex="-1" data-view="playground"><span data-icon="play"></span>Playground</button>
+        <button class="nav-tab" role="tab" id="tab-keys" aria-controls="view-keys" aria-selected="false" tabindex="-1" data-view="keys"><span data-icon="key"></span>调用密钥</button>
+        <button class="nav-tab" role="tab" id="tab-settings" aria-controls="view-settings" aria-selected="false" tabindex="-1" data-view="settings"><span data-icon="settings"></span>连接与配置</button>
+      </nav>
+      <div id="warning" class="banner hidden" role="status"></div>
+      <section id="view-overview" class="view" role="tabpanel" aria-labelledby="tab-overview">
+        <div class="stats" id="stats" aria-live="polite"></div>
+        <div class="dashboard-grid">
+          <section class="card"><div class="card-head"><div><h2>请求趋势</h2><p class="section-note">业务调用，不含健康检查与 MCP 握手</p></div><div class="spacer"></div><div class="segmented" aria-label="统计范围"><button data-range="24h" aria-pressed="false">24 小时</button><button data-range="7d" aria-pressed="true">7 天</button><button data-range="30d" aria-pressed="false">30 天</button></div></div><div id="trend-totals" class="trend-totals"></div><div id="chart" class="chart"></div><div class="chart-footer"><div class="legend"><span><i class="dot purple"></i>总调用</span><span><i class="dot green"></i>有结果</span><span><i class="dot red"></i>失败 / 取消</span></div><span>北京时间 UTC+8</span></div></section>
+          <section class="card pool-card"><div class="card-head"><h2>账号池健康</h2><div class="spacer"></div><button class="btn-icon" data-go="accounts" aria-label="查看账号池"><span data-icon="arrow"></span></button></div><div id="pool-ring" class="pool-ring"></div><div id="pool-lines" class="pool-lines"></div><div class="pool-bottom"><span><span data-icon="lock"></span>AES-256-GCM 加密</span><span>独占租约</span></div></section>
+        </div>
+        <div class="lower-grid">
+          <section class="card"><div class="card-head"><h2>最近调用</h2><div class="spacer"></div><button class="btn-text" data-go="requests">查看全部<span data-icon="arrow"></span></button></div><div id="recent-calls"></div></section>
+          <section class="card quickstart"><div class="card-head"><h2>开始你的第一次搜索</h2><span class="badge purple">MCP READY</span></div><p class="muted">把 X 上的实时讨论，连接到你的 AI 工作流。</p><ol class="steps"><li><span>1</span><div><strong>连接 MCP 客户端</strong><p>复制地址，配置 Bearer 访问令牌。</p></div></li><li><span>2</span><div><strong>搜索、看账号、读讨论</strong><p>三个工具，返回结构化原始推文。</p></div></li><li><span>3</span><div><strong>在 Playground 里试一试</strong><p>调节参数，直接查看结果和 JSON。</p></div></li></ol><div class="row"><button class="btn-filled" data-go="playground"><span data-icon="play"></span>打开 Playground</button><button class="btn-text" data-go="settings">连接指南<span data-icon="arrow"></span></button></div></section>
+        </div>
+      </section>
+
+      <section id="view-accounts" class="view hidden" role="tabpanel" aria-labelledby="tab-accounts">
+        <div class="banner"><span data-icon="shield"></span><span>仅展示账号摘要与调度状态，不向浏览器发送邮箱、UID、SSO 或解密密钥。</span></div>
+        <section class="card"><div class="card-head"><h2>账号池</h2><div class="spacer"></div><span class="badge" id="account-count">— 个账号</span></div><div class="data-toolbar"><div class="search-field"><span data-icon="search"></span><input id="account-search" type="search" aria-label="搜索账号摘要" placeholder="搜索账号摘要 ID" maxlength="64"></div><select id="account-status" aria-label="账号状态"><option value="">全部状态</option><option value="available">正常可用</option><option value="busy">使用中</option><option value="cooling">冷却中</option></select></div><div class="table-wrap"><table><thead><tr><th>账号摘要</th><th>状态</th><th>连续失败</th><th>最近使用</th><th>冷却至 / 租约至</th><th class="action-col">操作</th></tr></thead><tbody id="account-rows"></tbody></table></div><div class="table-footer"><span id="account-page-info"></span><div class="row"><button id="account-prev" class="btn-outlined">上一页</button><button id="account-next" class="btn-outlined">下一页</button></div></div></section>
+        <p class="footnote"><span data-icon="info"></span>新增或更新账号请上传原格式的 accounts.enc 到私有 R2 桶。配置不变时，约 60 秒内重新校验。手动解除冷却不会中断现有租约。</p>
+      </section>
+
+      <section id="view-requests" class="view hidden" role="tabpanel" aria-labelledby="tab-requests">
+        <section class="card"><div class="card-head"><h2>请求记录</h2><div class="spacer"></div><span class="badge">最近 7 天 · 最多 5,000 条</span></div><div class="data-toolbar"><select id="request-source" aria-label="请求来源"><option value="">全部来源</option><option value="MCP">MCP 客户端</option><option value="ADMIN">Playground</option></select><select id="request-tool" aria-label="工具筛选"><option value="">全部工具</option><option>x_search</option><option>x_user</option><option>x_thread</option></select><select id="request-outcome" aria-label="请求结果"><option value="">全部结果</option><option value="success">有结果</option><option value="empty">空结果</option><option value="error">失败</option><option value="cancelled">已取消</option></select><span class="spacer"></span><span class="muted small">不记录搜索内容或访问令牌</span></div><div class="table-wrap"><table><thead><tr><th>时间</th><th>工具</th><th>来源</th><th>结果</th><th>耗时</th><th>上游尝试</th><th>推文</th><th>缓存</th></tr></thead><tbody id="request-rows"></tbody></table></div><div class="table-footer"><span id="request-page-info"></span><div class="row"><button id="request-prev" class="btn-outlined">上一页</button><button id="request-next" class="btn-outlined">下一页</button></div></div></section>
+      </section>
+
+      <section id="view-playground" class="view hidden" role="tabpanel" aria-labelledby="tab-playground">
+        <div class="playground-grid">
+          <section class="card playground-controls"><div class="card-head"><h2>构建一次检索</h2><span class="badge purple">LIVE</span></div><p class="muted small">调用真实服务，会使用上游账号额度。</p><form id="search-form"><div class="field"><label for="tool">选择工具</label><select id="tool"><option value="x_search">x_search · 搜索推文</option><option value="x_user">x_user · 账号推文</option><option value="x_thread">x_thread · 推文及回复</option></select></div><div class="field"><label id="query-label" for="query">搜索内容</label><textarea id="query" rows="4" maxlength="2000" placeholder="例如：Cloudflare Workers 的最新进展" required></textarea></div><div class="field" id="handles-field"><label for="handles">限定账号 <span class="muted">可选</span></label><input id="handles" type="text" placeholder="Cloudflare, OpenAI" maxlength="400"><span class="helper">逗号或空格分隔，最多 20 个账号。</span></div><div class="grid-2"><div class="field" id="days-field"><label for="days">最近天数</label><input id="days" type="number" min="0" max="3650" step="1" value="7"><span class="helper">0 表示不限时间</span></div><div class="field"><label for="limit">结果数量</label><input id="limit" type="number" min="1" max="40" step="1" value="10"><span class="helper">最多 40 条</span></div></div><label class="switch-row" id="strict-field"><span><strong>严格匹配</strong><small>过滤明显不匹配的关键词结果</small></span><input id="strict" class="switch" type="checkbox" checked></label><div class="row run-actions"><button id="run" class="btn-filled" type="submit"><span data-icon="play"></span>运行搜索</button><button id="cancel" class="btn-outlined hidden" type="button">取消</button></div><p class="helper">快捷键 <kbd>Ctrl</kbd> + <kbd>Enter</kbd> 运行</p></form></section>
+          <section class="card playground-output"><div class="card-head"><h2>响应结果</h2><div class="spacer"></div><div class="segmented"><button data-result="cards" aria-pressed="true">推文</button><button data-result="json" aria-pressed="false">JSON</button></div><button id="copy-result" class="btn-icon" aria-label="复制响应 JSON" disabled><span data-icon="copy"></span></button></div><div id="result-meta" class="result-meta"></div><div id="result-warnings" class="hidden banner"></div><div id="result-cards"><div class="empty result-empty"><div class="empty-icon"><span data-icon="search"></span></div><strong>从一个好问题开始</strong><p>运行左侧查询，这里将展示原始推文、<br>作者、发布时间和互动数据。</p><span class="badge">原始数据 · 非模型总结</span></div></div><pre id="result-json" class="code-block hidden" tabindex="0" aria-label="响应 JSON"></pre></section>
+        </div>
+      </section>
+
+      <section id="view-keys" class="view hidden" role="tabpanel" aria-labelledby="tab-keys">
+        <div class="banner"><span data-icon="shield"></span><span>调用密钥仅用于 MCP，不具备后台管理权限。密钥仅在创建时显示一次，数据库只保存 SHA-256 哈希。</span></div>
+        <section class="card"><div class="card-head"><h2>创建调用密钥</h2><div class="spacer"></div><span class="badge purple">仅 MCP 权限</span></div><form id="key-form" class="key-form"><div class="field"><label for="key-name">名称 / 备注</label><input id="key-name" type="text" placeholder="例如：Cursor · 我的笔记本" required maxlength="80" autocomplete="off"><span class="helper">为每个客户端创建独立密钥，最多 100 把。</span></div><button id="create-key" class="btn-filled" type="submit"><span data-icon="key"></span>创建密钥</button></form></section>
+        <section class="card"><div class="card-head"><h2>调用密钥</h2><div class="spacer"></div><span id="key-count" class="badge">— 把</span></div><div class="table-wrap"><table><thead><tr><th>名称 / 备注</th><th>密钥摘要</th><th>状态</th><th>创建时间</th><th>最近访问</th><th>认证请求</th><th class="action-col">操作</th></tr></thead><tbody id="key-rows"></tbody></table></div><p class="footnote key-footnote"><span data-icon="info"></span>停用或删除后，新的请求立即被拒绝（包括缓存请求），不终止已受理的检索。认证请求包含 MCP 握手。旧令牌仅迁移一次，删除后不会重新恢复。</p></section>
+      </section>
+
+      <section id="view-settings" class="view hidden" role="tabpanel" aria-labelledby="tab-settings">
+        <div class="settings-grid"><section class="card"><div class="card-head"><h2>连接 MCP</h2><span class="badge success">Streamable HTTP</span></div><p class="muted">在 Claude、Cursor 或其他 MCP 客户端中添加这个服务。</p><label class="field-label" for="endpoint">服务地址</label><div class="endpoint-row"><input id="endpoint" type="text" readonly><button id="copy-endpoint" class="btn-icon" aria-label="复制 MCP 地址"><span data-icon="copy"></span></button></div><div class="code-head"><span>客户端配置</span><button id="copy-config" class="btn-text"><span data-icon="copy"></span>复制配置</button></div><pre id="client-config" class="code-block" tabindex="0"></pre><div class="notice"><span data-icon="lock"></span><span>先到“调用密钥”创建密钥，再替换配置中的 <code>&lt;CALL_KEY&gt;</code>。不要填写后台管理密码。</span></div></section><section class="card"><div class="card-head"><h2>安全与存储</h2></div><div id="security-list" class="settings-list"></div><div class="notice"><span data-icon="info"></span><span>独立管理密码仅用于后台；调用密钥仅用于 MCP。管理会话也不能作为 MCP 凭证。</span></div></section></div>
+        <section class="card"><div class="card-head"><h2>运行配置</h2><div class="spacer"></div><span class="badge">只读</span></div><p class="muted small">修改 wrangler.jsonc 的 vars 后重新部署生效；密钥使用 Wrangler Secrets 管理。</p><div id="config-grid" class="config-grid"></div></section>
+      </section>
+      <footer><span>XSearch <span class="muted">/</span> <span id="version">2.0.0</span></span><span>Cloudflare Workers · 原始数据，清晰可控</span></footer>
+    </div>
+  </main>
+  <dialog id="confirm-dialog"><div class="dialog-icon"><span data-icon="clock"></span></div><h2>解除账号冷却？</h2><p>这会清除该账号的连续失败次数，让它重新参与调度。若上游仍在限流，账号可能再次进入冷却。</p><p>不会中断或释放正在使用的账号租约。</p><form method="dialog" class="dialog-actions"><button value="cancel" class="btn-text" autofocus>取消</button><button value="confirm" class="btn-filled">解除冷却</button></form></dialog>
+  <dialog id="new-key-dialog"><div class="dialog-icon"><span data-icon="key"></span></div><h2>调用密钥已创建</h2><p>完整密钥只显示这一次。请立即复制到安全位置，关闭后无法再次查看。</p><label class="field-label" for="new-key-value">新调用密钥</label><div class="new-key-value"><input id="new-key-value" type="text" readonly autocomplete="off" spellcheck="false"><button id="copy-new-key" class="btn-icon" aria-label="复制新调用密钥"><span data-icon="copy"></span></button></div><p class="helper">使用 Authorization: Bearer &lt;调用密钥&gt;；不能用于后台登录。</p><form method="dialog" class="dialog-actions"><button value="close" class="btn-filled" autofocus>我已保存，关闭</button></form></dialog>
+  <dialog id="key-action-dialog"><h2 id="key-action-title">管理调用密钥</h2><p id="key-action-message"></p><div class="field hidden" id="key-edit-field"><label for="key-edit-name">名称 / 备注</label><input id="key-edit-name" type="text" maxlength="80" autocomplete="off"></div><form id="key-action-form" method="dialog" class="dialog-actions"><button value="cancel" class="btn-text" autofocus>取消</button><button id="key-action-confirm" value="confirm" class="btn-filled">确定</button></form></dialog>
+  <div id="toast" class="snackbar" role="status" aria-live="polite"></div>
+  <noscript><p class="noscript">管理控制台需要启用 JavaScript。MCP 服务不受影响。</p></noscript>
+</body>
+</html>
