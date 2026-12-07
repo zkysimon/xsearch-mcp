@@ -43,7 +43,7 @@ const labels = {
 const outcomes = { success: ["有结果", "success"], empty: ["空结果", "warning"], error: ["失败", "error"], cancelled: ["已取消", "warning"] };
 const outcomeBadge = outcome => { const [label, cls] = outcomes[outcome] || ["未知", ""]; return '<span class="badge ' + cls + '">' + label + '</span>'; };
 const state = { connected: false, epoch: 0, loading: false, view: "overview", range: "7d", overview: null,
-  accounts: null, requests: null, keys: [], keyVersion: 0, accountPage: 0, requestPage: 0, accountVersion: 0, requestVersion: 0,
+  keys: [], keyVersion: 0, accountPage: 0, requestPage: 0, accountVersion: 0, requestVersion: 0,
   controller: null, result: null, resultMode: "cards", refreshTimer: null };
 
 let toastTimer;
@@ -57,7 +57,7 @@ function disconnect() {
   state.connected = false;
   state.epoch++;
   state.controller?.abort();
-  state.overview = state.accounts = state.requests = state.result = null;
+  state.overview = state.result = null;
   state.keys = [];
   for (const id of ["new-key-dialog", "key-action-dialog", "confirm-dialog"]) if ($(id).open) $(id).close();
   $("new-key-value").value = "";
@@ -308,7 +308,6 @@ async function loadAccounts() {
   const params = new URLSearchParams({ page: String(state.accountPage), status: $("account-status").value, search: $("account-search").value.trim().toLowerCase() });
   const data = await api("/accounts?" + params);
   if (version !== state.accountVersion || epoch !== state.epoch || !state.connected) return;
-  state.accounts = data;
   state.accountPage = data.page;
   $("account-count").textContent = number(data.total) + " 个账号";
   $("account-rows").innerHTML = data.accounts.length ? data.accounts.map(row => {
@@ -324,7 +323,6 @@ async function loadRequests() {
   const params = new URLSearchParams({ page: String(state.requestPage), source: $("request-source").value, tool: $("request-tool").value, outcome: $("request-outcome").value });
   const data = await api("/requests?" + params);
   if (version !== state.requestVersion || epoch !== state.epoch || !state.connected) return;
-  state.requests = data;
   state.requestPage = data.page;
   $("request-rows").innerHTML = data.requests.length ? data.requests.map(row => '<tr><td>' + time(row.timestamp, true) + '</td><td><span class="mono">' + esc(row.tool) + '</span>' + (row.code ? '<small class="cell-sub">' + esc(row.code) + '</small>' : '') + '</td><td><span class="badge ' + (row.source === "MCP" ? "purple" : "") + '">' + (row.source === "ADMIN" ? "Playground" : "MCP") + '</span></td><td>' + outcomeBadge(row.outcome) + '</td><td>' + duration(row.duration_ms) + '</td><td>' + number(row.attempts) + '</td><td>' + number(row.count) + '</td><td>' + (row.cached ? '<span class="badge success">命中</span>' : '<span class="muted">—</span>') + '</td></tr>').join("") : '<tr><td colspan="8">' + empty("暂无请求记录", "这里只记录业务调用，不包含管理接口和协议握手。") + '</td></tr>';
   pagination("request", data);
