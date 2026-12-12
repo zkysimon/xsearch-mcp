@@ -17,7 +17,7 @@ export async function handleMcp(request: Request, env: Env, ctx: ExecutionContex
   ): Promise<CallToolResult> => {
     try {
       const payload = await executeTool(request, env, ctx, name, args, "MCP", extraSignal);
-      return { content: [{ type: "text", text: JSON.stringify(payload) }], structuredContent: { ...payload }, isError: false };
+      return { content: [{ type: "text", text: JSON.stringify(payload) }], structuredContent: { ...payload }, isError: payload.count === 0 && !!payload.error_code };
     } catch (error) {
       const known = error instanceof XSearchError;
       const code = known ? error.code : "INTERNAL_ERROR";

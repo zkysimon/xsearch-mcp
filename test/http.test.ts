@@ -59,9 +59,10 @@ describe("HTTP and MCP", () => {
     const body = await response.json<{ result: { tools: Array<{ name: string }> } }>();
     expect(body.result.tools.map(t => t.name)).toEqual(["x_search", "x_user", "x_thread"]);
   });
-  it("executes a complete MCP tool call using the R2 pool and mocked upstream", async () => {
+  it.each(["success", "empty", "failure"])("reports MCP tool outcome: %s", async outcome => {
     await env.ACCOUNTS.put("accounts.enc", await sealedPool());
     vi.stubGlobal("fetch", async () => {
+      if (outcome === "failure") return new Response(null, { status: 503 });
       const pair = new WebSocketPair();
       const upstream = pair[1];
       upstream.accept();
@@ -72,7 +73,7 @@ describe("HTTP and MCP", () => {
           emit({ type: "session.created" });
           emit({ type: "conversation.attached", conversation: { id: "mcp-test" } });
         } else if (data.event.type === "response.create") {
-          emit({ type: "response.chunk", chunk: { tool_result: { x_post: { posts: [rawPost()] } } } });
+          emit({ type: "response.chunk", chunk: { tool_result: { x_post: { posts: outcome === "empty" ? [] : [rawPost()] } } } });
           emit({ type: "response.done" });
         }
       });
@@ -83,11 +84,13 @@ describe("HTTP and MCP", () => {
         name: "x_search", arguments: { query: "Workers", handles: ["@Cloudflare"] },
       } }, { bindings: { XSEARCH_CACHE_TTL: "0" } });
       expect(response.status).toBe(200);
-      const body = await response.json<{ result: { isError: boolean; structuredContent: { count: number; handles: string[] }; content: Array<{ type: string; text: string }> } }>();
-      expect(body.result.isError).toBe(false);
-      expect(body.result.structuredContent.count).toBe(1);
+      const body = await response.json<{ result: { isError: boolean; structuredContent: { count: number; error_code?: string; handles: string[] }; content: Array<{ type: string; text: string }> } }>();
+      expect(body.result.isError).toBe(outcome === "failure");
+      expect(!!body.result.structuredContent.error_code).toBe(outcome === "failure");
+      const count = outcome === "success" ? 1 : 0;
+      expect(body.result.structuredContent.count).toBe(count);
       expect(body.result.structuredContent.handles).toEqual(["cloudflare"]);
-      expect(JSON.parse(body.result.content[0]?.text ?? "{}").count).toBe(1);
+      expect(JSON.parse(body.result.content[0]?.text ?? "{}").count).toBe(count);
     } finally { vi.unstubAllGlobals(); }
   });
   it("rejects malformed JSON and oversized chunked bodies", async () => {

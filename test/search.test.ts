@@ -102,6 +102,19 @@ describe("end-to-end search orchestration", () => {
     expect(result.count).toBe(1);
     expect(result.warnings.join(" ")).toContain("vxtwitter");
   });
+  it("loads once when opening the cache fails", async () => {
+    const open = vi.fn().mockRejectedValue(new Error("cache unavailable"));
+    vi.stubGlobal("caches", { open });
+    mockResult({ x_post: { posts: [rawPost()] } });
+    const args = searchSchema.parse({ query: "Workers" });
+    const ctx = createExecutionContext();
+    const load = vi.fn(() => search(bindings, args, new AbortController().signal));
+    const result = await cachedResult(new Request("https://example.com/mcp"), bindings, ctx, "x_search", args, load);
+    await waitOnExecutionContext(ctx);
+    expect(result).toMatchObject({ cached: false, count: 1 });
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(load).toHaveBeenCalledTimes(1);
+  });
   it("caches successful responses after auth, but not empty results", async () => {
     mockResult({ x_post: { posts: [rawPost()] } });
     const args = searchSchema.parse({ query: "Workers" });

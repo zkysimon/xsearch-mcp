@@ -16,7 +16,9 @@ export async function cachedResult(
     env.XSEARCH_ENABLE_MIRRORS, ttl,
   ]));
   const cacheKey = new Request(`${new URL(request.url).origin}/__internal_cache/${hash}`);
-  const cache = await caches.open("xsearch-v2");
+  let cache: Cache;
+  try { cache = await caches.open("xsearch-v2"); }
+  catch { return { ...await load(), cached: false }; }
   try {
     const hit = await cache.match(cacheKey);
     if (hit) {
