@@ -51,6 +51,7 @@ describe("Workers outgoing WebSocket", () => {
     mockUpstream("idle");
     const result = await grokSearch(account, "test", options());
     expect(result.posts).toHaveLength(1);
+    expect(result.earlyStop).toBe("idle");
   });
   it("also early-exits for thread-only tool results", async () => {
     mockUpstream("thread");

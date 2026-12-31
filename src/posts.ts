@@ -19,8 +19,10 @@ export function toPost(raw: unknown): Post | null {
   if (!/^\d{10,25}$/.test(id) || !/^[A-Za-z0-9_]{1,15}$/.test(handle)) return null;
   const post: Post = {
     id, url: `https://x.com/${handle}/status/${id}`, handle,
-    author: text(value.name).slice(0, 200) || handle,
-    text: text(value.text).slice(0, 30000), created_at: isoTime(value.create_time),
+    author: text(value.name) || handle,
+    // The upstream readers already bound the input. Preserve the original text,
+    // including whitespace and surrogate pairs, for every accepted post.
+    text: typeof value.text === "string" ? value.text : "", created_at: isoTime(value.create_time),
   };
   for (const [key, field] of [["likes", "favorite_count"], ["views", "view_count"], ["replies", "reply_count"]] as const) {
     const n = value[field];
@@ -55,8 +57,10 @@ export function normalize(raw: unknown[], input: SearchInput, now = Date.now()):
     const time = post.created_at ? Date.parse(post.created_at) : null;
     if (cutoff && (time === null || time < cutoff)) continue;
     if (time !== null && time > now + 300_000) continue;
-    const haystack = `${post.text} ${post.author} ${post.handle}`.toLowerCase();
-    if (tokens.length && !tokens.some(t => haystack.includes(t))) continue;
+    if (tokens.length) {
+      const haystack = `${post.text} ${post.author} ${post.handle}`.toLowerCase();
+      if (!tokens.some(t => haystack.includes(t))) continue;
+    }
     seen.add(post.id);
     posts.push(post);
   }

@@ -79,10 +79,34 @@ describe("upstream parsing", () => {
     expect(acc.threadReplies).toHaveLength(2);
     expect(acc).not.toHaveProperty("text");
   });
+  it("keeps growing snapshots, not shorter repeats, for search, roots and replies", () => {
+    const acc = emptyResult();
+    const feed = (body: string) => {
+      const root = rawPost({ text: body }), reply = rawPost({ post_id: "1990000000000000002", text: body });
+      return extractChunk({ chunk: { tool_result: { x_post: { posts: [root] }, x_thread: { root, children: [{ root: reply }] } } } }, acc);
+    };
+    expect(feed("abc")).toBe(true);
+    expect(feed("abcdef")).toBe(true);
+    expect(feed("abc")).toBe(false);
+    expect([acc.posts[0]?.text, acc.threadRoot?.text, acc.threadReplies[0]?.text]).toEqual(Array(3).fill("abcdef"));
+  });
+  it("marks omitted candidates and still updates known IDs in a full collection", () => {
+    const acc = emptyResult(), posts = Array.from({ length: 501 }, (_, i) => rawPost({ post_id: String(19900000000 + i) }));
+    extractChunk({ chunk: { tool_result: { x_post: { posts } } } }, acc);
+    expect(acc.candidateLimit).toBe(true);
+    expect(acc.posts).toHaveLength(500);
+    extractChunk({ chunk: { tool_result: { x_post: { posts: [{ ...posts[0], text: "updated" }] } } } }, acc);
+    expect(acc.posts[0]?.text).toBe("updated");
+    const replies = emptyResult();
+    extractChunk({ chunk: { tool_result: { x_thread: { children: [{ root: posts[0], children: posts.slice(1).map(root => ({ root })) }] } } } }, replies);
+    expect(replies.candidateLimit).toBe(true);
+    expect(replies.threadReplies).toHaveLength(500);
+  });
   it("verifies mirror IDs exactly and labels fields", () => {
     const id = "1990000000000000001";
-    const payload = { tweet: { id, text: "original", author: { screen_name: "test", name: "Test" }, created_timestamp: 1700000000 } };
-    expect(mirrorPost(payload, id, "fxtwitter")?.text).toBe("original");
+    const original = "甲".repeat(29999) + "🚀 结尾";
+    const payload = { tweet: { id, text: original, author: { screen_name: "test", name: "Test" }, created_timestamp: 1700000000 } };
+    expect(mirrorPost(payload, id, "fxtwitter")?.text).toBe(original);
     expect(mirrorPost(payload, "1990000000000000002", "fxtwitter")).toBeNull();
   });
 });

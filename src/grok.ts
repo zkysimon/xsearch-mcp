@@ -2,7 +2,10 @@ import type { Account } from "./pool-crypto";
 import { XSearchError } from "./errors";
 import { record, text } from "./utils";
 
+const CANDIDATES = 500;
 export interface GrokResult {
+  candidateLimit?: boolean;
+  earlyStop?: "idle" | "timeout" | "closed";
   queries: string[];
   posts: Record<string, unknown>[];
   threadRoot: Record<string, unknown> | null;
@@ -13,8 +16,27 @@ export function emptyResult(): GrokResult {
   return { queries: [], posts: [], threadRoot: null, threadReplies: [] };
 }
 
-/** Only tool_result is trusted. Generated assistant text is deliberately ignored. */
-export function extractChunk(event: Record<string, unknown>, acc: GrokResult): void {
+// Some events repeat the same post as snapshots. Do not replace a longer
+// body with its own prefix, or concatenate independent versions like deltas.
+function snapshot(old: Record<string, unknown> | undefined | null, next: Record<string, unknown>): Record<string, unknown> {
+  if (!old || old.post_id !== next.post_id || old.userhandle !== next.userhandle) return next;
+  const before = old.text, after = typeof next.text === "string" ? next.text : "";
+  return typeof before === "string" && before.length > after.length && before.startsWith(after)
+    ? { ...next, text: before } : next;
+}
+
+/** Only tool_result is trusted. Return whether new post content arrived. */
+export function extractChunk(event: Record<string, unknown>, acc: GrokResult): boolean {
+  let changed = false;
+  const put = (map: Map<string, Record<string, unknown>>, post: Record<string, unknown>) => {
+    const id = text(post.post_id);
+    if (!id) return;
+    const old = map.get(id);
+    if (!old && map.size >= CANDIDATES) { acc.candidateLimit = true; return; }
+    const next = snapshot(old, post);
+    if (!old || next.text !== old.text || next.userhandle !== old.userhandle) changed = true;
+    map.set(id, next);
+  };
   const chunk = record(event.chunk);
   const card = record(chunk.tool_usage_card);
   for (const kind of ["x_search", "x_thread_fetch", "x_thread"]) {
@@ -25,27 +47,36 @@ export function extractChunk(event: Record<string, unknown>, acc: GrokResult): v
   const posts = record(result.x_post).posts;
   if (Array.isArray(posts)) {
     const byId = new Map(acc.posts.map(p => [text(p.post_id), p]));
-    for (const raw of posts.slice(0, 500)) {
-      const post = record(raw);
-      const id = text(post.post_id);
-      if (id && byId.size < 500) byId.set(id, post);
-    }
+    if (posts.length > CANDIDATES) acc.candidateLimit = true;
+    for (const raw of posts.slice(0, CANDIDATES)) put(byId, record(raw));
     acc.posts = [...byId.values()];
   }
   const thread = record(result.x_thread);
   const body = record(thread.thread ?? thread);
   const root = record(body.root);
-  if (text(root.post_id)) acc.threadRoot = root;
-  // Handle nested reply trees without recursion/unbounded accumulation.
-  const queue = Array.isArray(body.children) ? body.children.slice(0, 500) : [];
+  if (text(root.post_id)) {
+    const next = snapshot(acc.threadRoot, root);
+    if (!acc.threadRoot || next.post_id !== acc.threadRoot.post_id || next.text !== acc.threadRoot.text || next.userhandle !== acc.threadRoot.userhandle) changed = true;
+    acc.threadRoot = next;
+  }
+  // Walk a bounded breadth-first queue. A hit is information about collection,
+  // not permission to cut an individual post or serialize half an object.
+  const queue: unknown[] = [];
+  const enqueue = (children: unknown) => {
+    if (!Array.isArray(children)) return;
+    const room = CANDIDATES - queue.length;
+    if (children.length > room) acc.candidateLimit = true;
+    queue.push(...children.slice(0, room));
+  };
+  enqueue(body.children);
   const byId = new Map(acc.threadReplies.map(p => [text(p.post_id), p]));
-  for (let i = 0; i < queue.length && i < 500; i++) {
+  for (let i = 0; i < queue.length; i++) {
     const child = record(queue[i]);
-    const node = record(child.root);
-    if (text(node.post_id) && byId.size < 500) byId.set(text(node.post_id), node);
-    if (Array.isArray(child.children)) queue.push(...child.children.slice(0, Math.max(0, 500 - queue.length)));
+    put(byId, record(child.root));
+    enqueue(child.children);
   }
   acc.threadReplies = [...byId.values()];
+  return changed;
 }
 
 function sessionPayload(model: string) {
@@ -130,13 +161,17 @@ export async function grokSearch(account: Account, prompt: string, options: Grok
         cleanup();
         if (error) reject(error); else resolve(acc);
       };
+      const finishPartial = (reason: NonNullable<GrokResult["earlyStop"]>) => {
+        acc.earlyStop = reason;
+        finish();
+      };
       const onAbort = () => {
         if (options.signal.aborted) finish(new XSearchError("请求已取消", "CANCELLED"));
-        else if (options.useful(acc)) finish();
+        else if (options.useful(acc)) finishPartial("timeout");
         else finish(new XSearchError("上游连接或读取超时", "UPSTREAM_TIMEOUT"));
       };
       const onClose = () => {
-        if (options.useful(acc)) finish();
+        if (options.useful(acc)) finishPartial("closed");
         else finish(new XSearchError("上游连接提前关闭", "UPSTREAM_CLOSED"));
       };
       const onError = () => finish(new XSearchError("上游 WebSocket 连接异常", "UPSTREAM_SOCKET"));
@@ -169,12 +204,9 @@ export async function grokSearch(account: Account, prompt: string, options: Grok
               return;
             }
           } else if (type === "response.chunk") {
-            const before = acc.posts.length + acc.threadReplies.length + (acc.threadRoot ? 1 : 0);
-            extractChunk(event, acc);
-            const after = acc.posts.length + acc.threadReplies.length + (acc.threadRoot ? 1 : 0);
-            if (after > before && options.useful(acc)) {
+            if (extractChunk(event, acc) && options.useful(acc)) {
               if (idle !== undefined) clearTimeout(idle);
-              idle = setTimeout(() => finish(), options.idleMs);
+              idle = setTimeout(() => finishPartial("idle"), options.idleMs);
             }
           }
           if (created && attached && !sent) {

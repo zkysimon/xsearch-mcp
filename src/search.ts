@@ -38,6 +38,7 @@ async function retrieve(
   let lastError = "未取得符合条件的原始推文（或模型未触发对应工具）";
   let errorCode = "";
   let sawEmptyResponse = false;
+  let candidatesSkipped = false;
   while (tried.length < maxAttempts && !signal.aborted) {
     let leases: Awaited<ReturnType<typeof pool.acquire>>;
     try {
@@ -58,6 +59,7 @@ async function retrieve(
           model: cfg.model, timeoutMs: cfg.attemptMs, idleMs: cfg.idleMs, signal: attemptSignal, useful,
         });
         outcome = "ok"; // Empty result is not an account failure.
+        if (got.candidateLimit) candidatesSkipped = true;
         return got;
       } catch (error) {
         if (error instanceof XSearchError && error.code !== "CANCELLED") {
@@ -74,7 +76,13 @@ async function retrieve(
     const error = race.errors.find(e => e instanceof XSearchError && e.code !== "CANCELLED");
     if (error instanceof XSearchError) { lastError = error.message; errorCode = error.code; }
   }
-  return { result, attempts: tried.length, warnings: result ? [] : [signal.aborted ? "请求已取消或超过总耗时预算" : lastError],
+  const warnings = result ? [] : [signal.aborted ? "请求已取消或超过总耗时预算" : lastError];
+  if (result?.candidateLimit || (!result && candidatesSkipped)) warnings.push("候选帖子或回复超过内部收集上限，未检查全部条目。");
+  if (result?.earlyStop) {
+    const reason = { idle: "已取得结果后未再收到新的帖子内容", timeout: "本次读取超时", closed: "上游连接提前关闭" }[result.earlyStop];
+    warnings.push(reason + "；返回已收到的结果，不能确认上游已发送所有条目。");
+  }
+  return { result, attempts: tried.length, warnings,
     ...(!result && (signal.aborted || (!sawEmptyResponse && errorCode)) ? { error_code: signal.aborted ? "CANCELLED" : errorCode } : {}),
   };
 }
@@ -134,7 +142,7 @@ export async function thread(env: Env, url: string, limit: number, signal: Abort
     }
   }
   if (!posts.length) got.warnings.push("未取得目标推文，不会用其他搜索结果冒充");
-  if (root && !root.text) got.warnings.push("目标推文可能只有图片或视频，没有文字正文");
+  if (root && !root.text.trim()) got.warnings.push("目标推文可能只有图片或视频，没有文字正文");
   return {
     query: `读取推文及其回复：${link}`, searched_queries: got.result?.queries ?? [],
     count: posts.length, days: 0, handles: handle ? [handle] : [], attempts: got.attempts,

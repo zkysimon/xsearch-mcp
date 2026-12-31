@@ -11,7 +11,7 @@ export async function cachedResult(
   if (!ttl) return load();
   // Invalidate on credential/pool/model changes; cache URL never contains query or tokens.
   const hash = await sha256(JSON.stringify([
-    "v3", name, args, env.XSEARCH_MODEL, env.XSEARCH_POOL_OBJECT, env.XSEARCH_POOL_KEY,
+    "v4", name, args, env.XSEARCH_MODEL, env.XSEARCH_POOL_OBJECT, env.XSEARCH_POOL_KEY,
     request.headers.get("Authorization") ?? (new URL(request.url).pathname.startsWith("/admin/") ? "admin-playground" : request.url),
     env.XSEARCH_ENABLE_MIRRORS, ttl,
   ]));

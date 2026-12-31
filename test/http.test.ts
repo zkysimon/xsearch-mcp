@@ -15,9 +15,30 @@ async function send(body?: unknown, options: { path?: string; method?: string; h
     headers: { Authorization: `Bearer ${CLIENT_TOKEN}`, Accept: "application/json, text/event-stream", "Content-Type": "application/json", ...options.headers },
     ...(body !== undefined ? { body: typeof body === "string" ? body : JSON.stringify(body) } : {}),
   });
-    const response = await worker.fetch(request, { ...env, XSEARCH_ALLOW_URL_TOKEN: "false", ...options.bindings }, ctx);
+  const response = await worker.fetch(request, { ...env, XSEARCH_ALLOW_URL_TOKEN: "false", ...options.bindings }, ctx);
   await waitOnExecutionContext(ctx);
   return response;
+}
+
+function mockUpstream(results: unknown[], failed = false) {
+  vi.stubGlobal("fetch", async () => {
+    if (failed) return new Response(null, { status: 503 });
+    const pair = new WebSocketPair();
+    const upstream = pair[1];
+    upstream.accept();
+    const emit = (event: unknown) => upstream.send(JSON.stringify({ session_id: "mcp-test", event }));
+    upstream.addEventListener("message", message => {
+      const data = JSON.parse(String(message.data));
+      if (data.event.type === "session.create") {
+        emit({ type: "session.created" });
+        emit({ type: "conversation.attached", conversation: { id: "mcp-test" } });
+      } else if (data.event.type === "response.create") {
+        for (const result of results) emit({ type: "response.chunk", chunk: { tool_result: result } });
+        emit({ type: "response.done" });
+      }
+    });
+    return new Response(null, { status: 101, webSocket: pair[0] });
+  });
 }
 
 describe("HTTP and MCP", () => {
@@ -61,24 +82,7 @@ describe("HTTP and MCP", () => {
   });
   it.each(["success", "empty", "failure"])("reports MCP tool outcome: %s", async outcome => {
     await env.ACCOUNTS.put("accounts.enc", await sealedPool());
-    vi.stubGlobal("fetch", async () => {
-      if (outcome === "failure") return new Response(null, { status: 503 });
-      const pair = new WebSocketPair();
-      const upstream = pair[1];
-      upstream.accept();
-      const emit = (event: unknown) => upstream.send(JSON.stringify({ session_id: "mcp-test", event }));
-      upstream.addEventListener("message", message => {
-        const data = JSON.parse(String(message.data));
-        if (data.event.type === "session.create") {
-          emit({ type: "session.created" });
-          emit({ type: "conversation.attached", conversation: { id: "mcp-test" } });
-        } else if (data.event.type === "response.create") {
-          emit({ type: "response.chunk", chunk: { tool_result: { x_post: { posts: outcome === "empty" ? [] : [rawPost()] } } } });
-          emit({ type: "response.done" });
-        }
-      });
-      return new Response(null, { status: 101, webSocket: pair[0] });
-    });
+    mockUpstream([{ x_post: { posts: outcome === "empty" ? [] : [rawPost()] } }], outcome === "failure");
     try {
       const response = await send({ jsonrpc: "2.0", id: 4, method: "tools/call", params: {
         name: "x_search", arguments: { query: "Workers", handles: ["@Cloudflare"] },
@@ -91,6 +95,50 @@ describe("HTTP and MCP", () => {
       expect(body.result.structuredContent.count).toBe(count);
       expect(body.result.structuredContent.handles).toEqual(["cloudflare"]);
       expect(JSON.parse(body.result.content[0]?.text ?? "{}").count).toBe(count);
+    } finally { vi.unstubAllGlobals(); }
+  });
+  it.each(["x_search", "x_user", "x_thread"])("delivers complete long Unicode text in both MCP representations for %s", async name => {
+    await env.ACCOUNTS.put("accounts.enc", await sealedPool());
+    // The previous 30,000-unit boundary bisected this emoji; the terminal query
+    // word also proves strict search now matches text beyond the old cap.
+    const original = "中".repeat(29999) + "🚀\n\t尾部 tailfilter \n";
+    const root = rawPost({ text: original });
+    const reply = rawPost({ post_id: "1990000000000000002", text: "second tailfilter" });
+    mockUpstream([{ x_post: { posts: [root, reply] }, x_thread: { root, children: [{ root: reply }] } }]);
+    try {
+      const args = name === "x_thread" ? { url: root.post_id } : name === "x_user" ? { handle: root.userhandle } : { query: "tailfilter" };
+      const res = await send({ jsonrpc: "2.0", id: 12, method: "tools/call", params: { name, arguments: args } }, { bindings: { XSEARCH_POOL_OBJECT: "test-" + name, XSEARCH_CACHE_TTL: "0" } });
+      const { result } = await res.json<{ result: { isError: boolean; structuredContent: { posts: { id: string; text: string }[] }; content: { text: string }[] } }>();
+      expect(res.status).toBe(200);
+      expect(result.isError).toBe(false);
+      expect(JSON.parse(result.content[0]!.text)).toEqual(result.structuredContent);
+      expect(result.structuredContent.posts.find(p => p.id === root.post_id)?.text).toBe(original);
+      expect(result.structuredContent.posts.find(p => p.id === reply.post_id)?.text).toBe(reply.text);
+    } finally { vi.unstubAllGlobals(); }
+  });
+  it("returns a warning rather than silently ignoring candidates beyond the collector bound", async () => {
+    await env.ACCOUNTS.put("accounts.enc", await sealedPool());
+    mockUpstream([{ x_post: { posts: Array.from({ length: 501 }, (_, i) => rawPost({ post_id: String(19900000000 + i) })) } }]);
+    try {
+      const res = await send({ jsonrpc: "2.0", id: 13, method: "tools/call", params: {
+        name: "x_search", arguments: { query: "Workers", limit: 2 },
+      } }, { bindings: { XSEARCH_POOL_OBJECT: "test-bound", XSEARCH_CACHE_TTL: "0" } });
+      const { result } = await res.json<{ result: { isError: boolean; structuredContent: { count: number; warnings: string[] } } }>();
+      expect(result.isError).toBe(false);
+      expect(result.structuredContent.count).toBe(2);
+      expect(result.structuredContent.warnings.join(" ")).toContain("未检查全部条目");
+    } finally { vi.unstubAllGlobals(); }
+  });
+  it("fails explicitly on an oversized upstream message instead of exposing a partial post", async () => {
+    await env.ACCOUNTS.put("accounts.enc", await sealedPool());
+    mockUpstream([{ x_post: { posts: [rawPost({ text: "x".repeat(1_048_576) })] } }]);
+    try {
+      const res = await send({ jsonrpc: "2.0", id: 14, method: "tools/call", params: {
+        name: "x_search", arguments: { query: "test", strict: false },
+      } }, { bindings: { XSEARCH_POOL_OBJECT: "test-oversize", XSEARCH_CACHE_TTL: "0", XSEARCH_MAX_ATTEMPTS: "1" } });
+      const { result } = await res.json<{ result: { isError: boolean; structuredContent: { error_code?: string; posts: unknown[] } } }>();
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent).toMatchObject({ error_code: "UPSTREAM_SIZE", posts: [] });
     } finally { vi.unstubAllGlobals(); }
   });
   it("rejects malformed JSON and oversized chunked bodies", async () => {
